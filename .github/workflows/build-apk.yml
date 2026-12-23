@@ -1,0 +1,160 @@
+﻿name: Build AccessAudit Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Backend API base URL (overrides repo variable API_BASE_URL). Must be a real deployed https URL.'
+        required: false
+        type: string
+  push:
+    branches: [ main ]
+    paths:
+      - 'Source-Code/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    name: Build release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate API_BASE_URL (no placeholder/localhost)
+        id: api
+        shell: bash
+        env:
+          INPUT_URL: ${{ inputs.api_base_url }}
+          VAR_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          URL="${INPUT_URL:-}"
+          if [ -z "$URL" ]; then
+            URL="${VAR_URL:-}"
+          fi
+          if [ -z "$URL" ]; then
+            echo "ERROR: API_BASE_URL is not set."
+            echo "Set a repository variable named API_BASE_URL (Settings > Secrets and variables > Actions > Variables) to your deployed FastAPI base URL (e.g. https://your-backend.example.com), or pass api_base_url when running workflow_dispatch."
+            exit 1
+          fi
+          if echo "$URL" | grep -Eqi 'localhost|127\.0\.0\.1|10\.0\.2\.2|example\.com|api\.accessaudit\.example|YOUR_'; then
+            echo "ERROR: API_BASE_URL looks like a placeholder/local URL: $URL"
+            echo "Provide the real deployed backend URL (https)."
+            exit 1
+          fi
+          if ! echo "$URL" | grep -Eq '^https://'; then
+            echo "ERROR: Production API_BASE_URL must use https://"
+            exit 1
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Using API_BASE_URL=$URL"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Show tool versions
+        run: |
+          flutter --version
+          dart --version
+          java -version
+
+      - name: Locate Flutter project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_DIR=""
+          if [ -f "Source-Code/pubspec.yaml" ]; then
+            PROJECT_DIR="Source-Code"
+          else
+            PROJECT_DIR=$(dirname "$(find . -maxdepth 4 -name pubspec.yaml -not -path '*/.dart_tool/*' | head -n 1)")
+          fi
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/pubspec.yaml" ]; then
+            echo "ERROR: Could not locate Flutter project (pubspec.yaml)."
+            exit 1
+          fi
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Flutter project: $PROJECT_DIR"
+
+      - name: Install dependencies
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: flutter analyze
+
+      - name: Test
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          flutter build apk --release --dart-define=API_BASE_URL=${{ steps.api.outputs.url }}
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="${{ steps.project.outputs.dir }}/build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK not found at $APK"
+            ls -la "${{ steps.project.outputs.dir }}/build/app/outputs/flutter-apk/" || true
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$APK")
+          echo "APK size: $SIZE bytes"
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "ERROR: APK is suspiciously small ($SIZE bytes)."
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          AAPT=""
+          if [ -n "$SDK_ROOT" ] && [ -d "$SDK_ROOT/build-tools" ]; then
+            AAPT=$(ls "$SDK_ROOT"/build-tools/*/aapt2 2>/dev/null | tail -n 1 || true)
+          fi
+          if [ -n "$AAPT" ]; then
+            PKG=$("$AAPT" dump badging "$APK" | grep -o "package: name='[^']*'" | head -n1 || true)
+            echo "APK package: $PKG"
+            echo "$PKG" | grep "com.accessaudit.app" || (echo "ERROR: package ID mismatch" && exit 1)
+          else
+            echo "aapt2 not found; skipping package dump (build artifact still validated by existence+size)."
+          fi
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+
+      - name: Copy APK to apk/AccessAudit.apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          cp "${APK_PATH}" apk/AccessAudit.apk
+          ls -lh apk/AccessAudit.apk
+
+      - name: Upload APK artifact (AccessAudit.apk)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AccessAudit-apk
+          path: apk/AccessAudit.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload full flutter-apk outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-apk-outputs
+          path: ${{ steps.project.outputs.dir }}/build/app/outputs/flutter-apk/
+          if-no-files-found: warn
+          retention-days: 14

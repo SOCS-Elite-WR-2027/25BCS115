@@ -1,4 +1,4 @@
-# Build output
+﻿# Build output
 **/.dart_tool/
 **/build/
 **/.idea/
@@ -21,3 +21,20 @@
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Python backend virtual environments, caches, secrets & local DB
+backend/.venv/
+backend/.env
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
+
+# Android signing (never commit secrets)
+/Source-Code/android/key.properties
+/Source-Code/android/*.keystore
+/Source-Code/android/*.jks
+/Source-Code/android/app/*.keystore
+/Source-Code/android/app/*.jks

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AccessAudit Test Fixture</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #ffffff; color: #0f172a; margin: 24px; }
+    .low-contrast { color: #b8c2cc; background: #ffffff; font-size: 14px; }
+    .no-focus:focus { outline: none; box-shadow: none; }
+    .clickable-div { cursor: pointer; padding: 6px 10px; border: 1px solid #cbd5e1; display: inline-block; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AccessAudit Fixture Page</h1>
+    <p class="low-contrast">This muted text intentionally fails WCAG AA contrast.</p>
+    <p>This normal paragraph has strong contrast against white.</p>
+
+    <!-- Missing alt -->
+    <img class="missing-alt" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="40" height="40">
+    <!-- Decorative empty alt -->
+    <img class="decorative" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="10" height="10">
+
+    <form>
+      <label for="full-name">Full Name</label>
+      <input id="full-name" type="text">
+
+      <!-- Unlabelled input -->
+      <input id="unlabelled-email" type="email" placeholder="Email address">
+
+      <!-- Unnamed button -->
+      <button type="button" class="empty-btn"></button>
+      <button type="submit" class="no-focus">Submit Form</button>
+    </form>
+
+    <div tabindex="2" class="positive-tab">Positive tabindex item</div>
+    <div class="clickable-div" onclick="void(0)">Clickable non-button div</div>
+  </main>
+</body>
+</html>
